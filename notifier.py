@@ -36,19 +36,36 @@ def _feishu_sign(secret: str, timestamp: int) -> str:
 def _send_feishu(text: str) -> str:
     if not config.FEISHU_WEBHOOK:
         raise NotifyError("缺少 FEISHU_WEBHOOK")
-    payload = {"msg_type": "text", "content": {"text": text}}
-    if config.FEISHU_SECRET:
-        ts = int(time.time())
-        payload["timestamp"] = str(ts)
-        payload["sign"] = _feishu_sign(config.FEISHU_SECRET, ts)
-    resp = _post_json(config.FEISHU_WEBHOOK, payload, config.HTTP_TIMEOUT)
-    try:
-        result = json.loads(resp)
-        if result.get("code", 0) not in (0, None) or result.get("StatusCode") not in (0, None):
+
+    def _build_payload(with_sign: bool) -> dict:
+        payload = {"msg_type": "text", "content": {"text": text}}
+        if with_sign and config.FEISHU_SECRET:
+            ts = int(time.time())
+            payload["timestamp"] = str(ts)
+            payload["sign"] = _feishu_sign(config.FEISHU_SECRET, ts)
+        return payload
+
+    # 若配置了签名密钥，先带签名发送；签名校验失败则降级为不带签名重试一次
+    # （兼容机器人只开了「自定义关键词/IP白名单」而没开签名校验的情况）
+    attempts = [True, False] if config.FEISHU_SECRET else [False]
+    last_resp = ""
+    for with_sign in attempts:
+        resp = _post_json(config.FEISHU_WEBHOOK, _build_payload(with_sign), config.HTTP_TIMEOUT)
+        last_resp = resp
+        try:
+            result = json.loads(resp)
+            code = result.get("code", result.get("StatusCode", 0))
+            if code in (0, None):
+                return resp
+            # 签名相关错误码才降级，其他错误直接抛
+            if code == 19021 and with_sign:
+                continue
             raise NotifyError(f"飞书返回错误: {resp[:200]}")
-    except json.JSONDecodeError:
-        raise NotifyError(f"飞书返回非 JSON: {resp[:200]}")
-    return resp
+        except json.JSONDecodeError:
+            raise NotifyError(f"飞书返回非 JSON: {resp[:200]}")
+    raise NotifyError(
+        f"飞书推送失败: {last_resp[:200]}（若开了签名校验，请核对 FEISHU_SECRET 是否与机器人密钥完全一致）"
+    )
 
 
 def _send_telegram(text: str) -> str:

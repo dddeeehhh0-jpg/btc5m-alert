@@ -29,9 +29,10 @@ jobs:
 
       - name: 运行一次检查
         env:
-          THRESHOLD_PCT: ${{ vars.THRESHOLD_PCT }}
-          NOTIFY_CHANNEL: ${{ vars.NOTIFY_CHANNEL }}
-          EXCHANGE: ${{ vars.EXCHANGE }}
+          THRESHOLD_PCT: ${{ vars.THRESHOLD_PCT || '0.18' }}
+          COOLDOWN_SEC: ${{ vars.COOLDOWN_SEC || '600' }}
+          NOTIFY_CHANNEL: ${{ vars.NOTIFY_CHANNEL || 'feishu' }}
+          EXCHANGE: ${{ vars.EXCHANGE || 'auto' }}
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
           FEISHU_SECRET: ${{ secrets.FEISHU_SECRET }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}

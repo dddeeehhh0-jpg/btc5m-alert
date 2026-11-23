@@ -39,9 +39,9 @@ def main() -> None:
     def hit(chg: float) -> bool:
         return abs(chg) > th + 1e-9  # 与 main.py 同款容差
 
-    check(f"0.2% 等于阈值{th}% 不触发", not hit(fetcher.change_pct({"open": 100, "close": 100 + th})))
-    check(f"0.21% 大于阈值{th}% 触发", hit(fetcher.change_pct({"open": 100, "close": 100 + th + 0.01})))
-    check("跌 -0.21% 绝对值时触发", hit(fetcher.change_pct({"open": 100, "close": 100 - th - 0.01})))
+    check(f"{th}% 等于阈值 不触发", not hit(fetcher.change_pct({"open": 100, "close": 100 + th})))
+    check(f"{th+0.01}% 大于阈值 触发", hit(fetcher.change_pct({"open": 100, "close": 100 + th + 0.01})))
+    check(f"跌 -{th+0.01}% 绝对值时触发", hit(fetcher.change_pct({"open": 100, "close": 100 - th - 0.01})))
 
     print("== 3. 去重状态（同一根只处理一次）==")
     old_file = config.STATE_FILE
@@ -55,6 +55,10 @@ def main() -> None:
         state.save(2000)
         check("再次保存去重点=2000", state.load() == 2000)
         check("save 不丢 history", len(state._read_all()["history"]) == 1)
+        check("初始上次推送时间=0", state.load_last_notify() == 0)
+        state.save_last_notify(12345)
+        check("保存上次推送时间=12345", state.load_last_notify() == 12345)
+        check("保存推送时间不丢去重字段", state.load() == 2000)
     config.STATE_FILE = old_file
 
     print("== 4. 通知文案（涨跌方向 + 正负号 + 关键字段）==")

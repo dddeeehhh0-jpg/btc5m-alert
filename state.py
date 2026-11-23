@@ -47,6 +47,24 @@ def save(last_open_ms: int) -> None:
     os.replace(tmp, path)
 
 
+def load_last_notify() -> int:
+    """返回上次成功推送对应的 K 线收盘时间戳（ms）；没有则返回 0。"""
+    return int(_read_all().get("last_notify_ms", 0))
+
+
+def save_last_notify(notify_ms: int) -> None:
+    path = config.STATE_FILE
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    data = _read_all()
+    data["last_notify_ms"] = int(notify_ms)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
 def history_append(record: dict, limit: int = 200) -> None:
     """可选：把每次触发记录进 state，便于日志可查（不影响去重字段）。"""
     path = config.STATE_FILE

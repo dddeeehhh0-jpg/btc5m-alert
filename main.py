@@ -65,6 +65,7 @@ def run_once() -> dict:
 
     result["fetched"] = len(klines)
     last_open = state.load()
+    last_notify = state.load_last_notify()
     new_klines = [k for k in klines if k["open_ms"] > last_open]
     result["new"] = len(new_klines)
     if not new_klines:
@@ -80,23 +81,33 @@ def run_once() -> dict:
             f"涨跌={chg:+.3f}% -> {'触发' if hit else '未触发'}"
         )
         if hit:
-            msg = build_message(k, chg)
-            try:
-                notifier.send_notification(msg)
-                result["triggered"] += 1
-                log.info(f"已推送：{fmt_kline_time(k['open_ms'])} {chg:+.3f}%")
-                state.history_append(
-                    {
-                        "time": fmt_kline_time(k["open_ms"]),
-                        "open": k["open"],
-                        "close": k["close"],
-                        "change_pct": round(chg, 4),
-                    }
+            # 冷却期：距上次推送不足 COOLDOWN_SEC 则抑制，避免轰炸（10 分钟内最多一次）
+            gap_sec = (k["close_ms"] - last_notify) / 1000 if last_notify else float("inf")
+            if gap_sec < config.COOLDOWN_SEC:
+                log.info(
+                    f"冷却中：距上次推送 {gap_sec:.0f}s < {config.COOLDOWN_SEC}s，抑制本次（{chg:+.3f}%）"
                 )
-            except Exception as exc:  # noqa: BLE001
-                result["failed"] += 1
-                log.error(f"推送失败，本根 K 线不推进去重点，下次重试：{exc}")
-                break  # 失败即停，保留去重点让下次重试，避免漏报
+            else:
+                msg = build_message(k, chg)
+                try:
+                    notifier.send_notification(msg)
+                    result["triggered"] += 1
+                    log.info(f"已推送：{fmt_kline_time(k['open_ms'])} {chg:+.3f}%")
+                    last_notify = k["close_ms"]
+                    state.save_last_notify(last_notify)
+                    state.history_append(
+                        {
+                            "time": fmt_kline_time(k["open_ms"]),
+                            "open": k["open"],
+                            "close": k["close"],
+                            "change_pct": round(chg, 4),
+                            "notified": True,
+                        }
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    result["failed"] += 1
+                    log.error(f"推送失败，本根 K 线不推进去重点，下次重试：{exc}")
+                    break  # 失败即停，保留去重点让下次重试，避免漏报
 
         # 成功处理（含未触发）后推进去重点
         if k["open_ms"] > last_open:
