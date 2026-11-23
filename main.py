@@ -7,6 +7,7 @@
     python main.py once        # 跑一次（GitHub Actions 用）
     python main.py loop        # 常驻循环，每 5 分钟对齐运行
     python main.py selftest    # 自检（不联网、不推送）
+    python main.py notify      # 发一条测试通知（验证推送链路）
 """
 import logging
 import os
@@ -163,6 +164,17 @@ if __name__ == "__main__":
         run_loop()
     elif cmd == "selftest":
         selftest()
+    elif cmd == "notify":
+        try:
+            notifier.send_notification(
+                "【云端链路测试】BTC 5m 监控 ✅\n"
+                f"阈值 ±{config.THRESHOLD_PCT}%，10 分钟内最多推一次。\n"
+                "—— 本信号仅为行情预警，不构成投资建议 ——"
+            )
+            log.info("测试通知已发送")
+        except Exception as exc:  # noqa: BLE001
+            log.error(f"测试通知失败：{exc}")
+            sys.exit(1)
     elif cmd == "once":
         run_once()
     else:
