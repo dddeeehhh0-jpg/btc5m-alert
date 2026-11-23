@@ -3,7 +3,7 @@ name: BTC 5m 涨跌监控
 # 每 5 分钟跑一次；也支持在 Actions 页面手动触发（用于端到端验证）。
 on:
   schedule:
-    - cron: '* * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       test_notify:
@@ -34,7 +34,7 @@ jobs:
 
       - name: 运行一次检查
         env:
-          THRESHOLD_PCT: ${{ vars.THRESHOLD_PCT || '0.18' }}
+          THRESHOLD_PCT: ${{ vars.THRESHOLD_PCT || '0.10' }}
           COOLDOWN_SEC: ${{ vars.COOLDOWN_SEC || '600' }}
           NOTIFY_CHANNEL: ${{ vars.NOTIFY_CHANNEL || 'feishu' }}
           EXCHANGE: ${{ vars.EXCHANGE || 'auto' }}
