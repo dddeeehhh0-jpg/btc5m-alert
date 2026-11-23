@@ -1,0 +1,1 @@
+2026-11-23 10:04:00,146 [ERROR] 取数失败，程序不崩溃，等待下次重试：请求失败（重试 3 次）: https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=5m&limit=12 -> HTTP Error 451: 
