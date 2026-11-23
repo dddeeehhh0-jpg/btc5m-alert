@@ -1,0 +1,58 @@
+name: BTC 5m 涨跌监控
+
+# 每 5 分钟跑一次；也支持在 Actions 页面手动触发（用于端到端验证）。
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+# 防止并发运行互相覆盖 state.json
+concurrency:
+  group: btc5m-monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 运行一次检查
+        env:
+          THRESHOLD_PCT: ${{ vars.THRESHOLD_PCT }}
+          NOTIFY_CHANNEL: ${{ vars.NOTIFY_CHANNEL }}
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          FEISHU_SECRET: ${{ secrets.FEISHU_SECRET }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
+          DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
+          FEISHU_WEBHOOK_TEST: ${{ secrets.FEISHU_WEBHOOK_TEST }}
+        run: |
+          # 若配置了测试 webhook 且本次为手动触发，则用它做端到端验证
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "$FEISHU_WEBHOOK_TEST" ]; then
+            export FEISHU_WEBHOOK="$FEISHU_WEBHOOK_TEST"
+          fi
+          python main.py once
+
+      - name: 持久化去重状态与日志
+        run: |
+          git config user.name "btc5m-bot"
+          git config user.email "btc5m-bot@users.noreply.github.com"
+          git add state.json logs/monitor.log 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update state & log [skip ci]" || true
+            git push || echo "push failed, will retry next run"
+          else
+            echo "nothing to commit"
+          fi

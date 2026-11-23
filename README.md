@@ -1,0 +1,109 @@
+# BTC 5 分钟涨跌幅监控 · 飞书推送
+
+监控 BTC/USDT 的 5 分钟 K 线，**收盘价相对开盘价**的涨跌幅绝对值 > 阈值（默认 0.2%）时，推送到飞书机器人。部署在 GitHub Actions，电脑关机照样跑。
+
+> 计算口径：`涨跌幅 = (收盘价 - 开盘价) / 开盘价 × 100%`。
+> 用的是**收盘对开盘**，不是最高价最低价之差（振幅）。同一根 K 线用时间戳去重，只通知一次。
+
+## 一、工作原理
+
+```
+GitHub Actions 每 5 分钟触发
+  → 拉取交易所最近 12 根已收盘 5m K 线（排除正在走的）
+  → 过滤出去重时间戳之后的新 K 线
+  → 逐根算 (close-open)/open×100%
+  → abs(涨跌幅) > 0.2% 就发飞书 + 记录
+  → state.json 提交回仓库，实现跨次运行去重
+```
+
+- **只取已收盘**：K 线 `closeTime <= 当前时间` 才算数。
+- **去重**：以 K 线开盘时间戳为幂等键，写在 `state.json`，每次运行提交回仓库；即使某次 run 失败，下次也能补齐，不会漏、不会重。
+- **容错**：网络请求带超时 + 3 次重试 + 异常捕获，单次失败不会让程序崩溃。
+- **零依赖**：纯 Python 标准库，Actions 上无需 `pip install`。
+
+## 二、云端部署（GitHub Actions）
+
+### 1. 配置 Secrets（仓库 → Settings → Secrets and variables → Actions → New repository secret）
+
+| Secret 名 | 值 | 说明 |
+| --- | --- | --- |
+| `FEISHU_WEBHOOK` | 飞书机器人 Webhook 地址 | 必填 |
+| `FEISHU_SECRET` | 飞书机器人签名密钥 | 若机器人开启了签名校验则必填，否则留空 |
+
+> 飞书机器人添加方式：飞书群 → 设置 → 群机器人 → 添加自定义机器人 → 复制 Webhook。
+> 安全设置建议选「签名校验」，把密钥填到 `FEISHU_SECRET`。
+
+### 2. 配置 Variables（可选，同页面 Variables 标签）
+
+| Variable | 默认值 | 说明 |
+| --- | --- | --- |
+| `THRESHOLD_PCT` | `0.2` | 涨跌幅阈值（%），如 `0.3` |
+| `NOTIFY_CHANNEL` | `feishu` | 渠道：`feishu` / `telegram` / `dingtalk` |
+
+> 不配置就用代码默认值，无需改任何代码。
+
+### 3. 启用 & 验证
+
+代码推送后，/workflows 会自动按 `*/5 * * * *` 每 5 分钟运行。
+
+- 手动验证：Actions 页面 → 「BTC 5m 涨跌监控」→ Run workflow。
+- 想临时放宽阈值端到端测试：把 Variable `THRESHOLD_PCT` 改成 `0.02`，手动触发一次，手机收到后改回 `0.2`。
+  （也可加一个 `FEISHU_WEBHOOK_TEST` Secret 指向测试群，手动触发时自动改用它，避免打扰正式群。）
+
+### 4. 关掉电脑也运行
+
+GitHub Actions 在云端服务器执行，本地电脑关机不影响。唯一要求：仓库 60 天内有过活动（我们的定时任务每 5 分钟提交一次 state，天然保持活跃）。
+
+## 三、本地运行（可选）
+
+```bash
+# 自检（不联网、不推送）
+python main.py selftest
+
+# 逻辑测试
+python tests/test_logic.py
+
+# 跑一次（需先设好环境变量）
+set THRESHOLD_PCT=0.02 && set DRY_RUN=1 && python main.py once
+
+# 常驻循环（每 5 分钟对齐）
+python main.py loop
+```
+
+Windows 下临时设环境变量用 `set`，PowerShell 用 `$env:THRESHOLD_PCT="0.02"`。
+`DRY_RUN=1` 时只打印通知内容、不真正推送，用于零风险验证。
+
+## 四、修改配置（无需改核心代码）
+
+全部走环境变量 / GitHub Secrets & Variables，见上表。换渠道示例：
+
+- **Telegram**：`NOTIFY_CHANNEL=telegram`，另加 Secrets `TELEGRAM_TOKEN`、`TELEGRAM_CHAT_ID`。
+- **钉钉**：`NOTIFY_CHANNEL=dingtalk`，另加 Secrets `DINGTALK_WEBHOOK`、`DINGTALK_SECRET`（可选）。
+
+换交易所：`EXCHANGE=okx` + `OKX_INST_ID=BTC-USDT`（默认 binance，无需密钥）。
+
+## 五、文件说明
+
+| 文件 | 作用 |
+| --- | --- |
+| `config.py` | 所有可配置项，环境变量覆盖 |
+| `fetcher.py` | K 线取数（Binance/OKX）、已收盘过滤、涨跌幅计算 |
+| `notifier.py` | 飞书/Telegram/钉钉推送封装 |
+| `state.py` | 去重状态读写 |
+| `main.py` | 主入口：once / loop / selftest |
+| `.github/workflows/monitor.yml` | 云端定时 + 状态持久化 |
+| `state.json` | 去重点（自动维护，勿手改） |
+| `logs/monitor.log` | 运行日志 |
+
+## 六、日志与排错
+
+- 云端：Actions 每次运行的输出即日志；`logs/monitor.log` 也会提交回仓库。
+- `state.json` 的 `history` 字段记录最近 200 条触发（时间/开收/涨跌幅）。
+- 常见问题：
+  - 没收到推送 → 检查 Secrets 是否填对、机器人是否被移出群、阈值是否过高。
+  - 飞书报签名错误 → `FEISHU_SECRET` 与机器人密钥不一致。
+  - Actions 没运行 → Settings → Actions → General 确认允许 workflow 运行。
+
+---
+
+本信号仅为行情预警，不构成投资建议。

@@ -1,0 +1,58 @@
+"""配置中心：全部通过环境变量覆盖，改阈值 / 换渠道无需改核心代码。
+
+GitHub Actions 里在 Settings -> Secrets and variables 注入；
+本地运行时在命令行或系统环境变量里设置即可。
+"""
+import os
+
+
+def _float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return float(default)
+
+
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return int(default)
+
+
+# ---------- 交易所 / 标的 ----------
+EXCHANGE = (os.environ.get("EXCHANGE") or "binance").lower()   # binance | okx
+SYMBOL = os.environ.get("SYMBOL") or "BTCUSDT"                 # Binance 写法
+OKX_INST_ID = os.environ.get("OKX_INST_ID") or "BTC-USDT"      # OKX 写法
+INTERVAL = os.environ.get("INTERVAL") or "5m"
+
+# ---------- 策略 ----------
+# 涨跌幅 = (收盘价 - 开盘价) / 开盘价 * 100，取绝对值与阈值比较。
+# 注意：这里用的是收盘相对开盘，不是最高价最低价之差（振幅）。
+THRESHOLD_PCT = _float("THRESHOLD_PCT", 0.2)
+
+# ---------- 取数 ----------
+LOOKBACK = _int("LOOKBACK", 12)          # 每次拉取 K 线根数（12 根 = 1 小时，用于补漏）
+HTTP_TIMEOUT = _float("HTTP_TIMEOUT", 10)
+RETRIES = _int("RETRIES", 3)
+
+# ---------- 通知渠道 ----------
+# feishu | telegram | dingtalk
+NOTIFY_CHANNEL = (os.environ.get("NOTIFY_CHANNEL") or "feishu").lower()
+
+FEISHU_WEBHOOK = os.environ.get("FEISHU_WEBHOOK", "")
+FEISHU_SECRET = os.environ.get("FEISHU_SECRET", "")
+
+TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+
+DINGTALK_WEBHOOK = os.environ.get("DINGTALK_WEBHOOK", "")
+DINGTALK_SECRET = os.environ.get("DINGTALK_SECRET", "")
+
+# ---------- 去重状态 ----------
+STATE_FILE = os.environ.get("STATE_FILE", "state.json")
+
+# ---------- 运行模式 ----------
+DRY_RUN = os.environ.get("DRY_RUN", "0") == "1"   # 1 = 只打印通知，不实际推送
+LOG_FILE = os.environ.get("LOG_FILE", "logs/monitor.log")
+TZ_OFFSET_HOURS = _int("TZ_OFFSET_HOURS", 8)       # 展示用时区（默认北京时间）

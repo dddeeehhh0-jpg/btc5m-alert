@@ -1,0 +1,153 @@
+"""BTC 5 分钟 K 线涨跌幅监控 —— 主入口。
+
+每次运行：拉取已收盘 K 线 -> 找新增 -> 计算涨跌幅 -> 超阈值则推送 -> 记录去重状态。
+可被 GitHub Actions 每 5 分钟调用一次，也可本地常驻循环运行。
+
+用法：
+    python main.py once        # 跑一次（GitHub Actions 用）
+    python main.py loop        # 常驻循环，每 5 分钟对齐运行
+    python main.py selftest    # 自检（不联网、不推送）
+"""
+import logging
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+
+import config
+import fetcher
+import notifier
+import state
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler(config.LOG_FILE, encoding="utf-8"),
+    ],
+)
+log = logging.getLogger("btc5m")
+
+
+def fmt_kline_time(open_ms: int) -> str:
+    tz = timezone(timedelta(hours=config.TZ_OFFSET_HOURS))
+    return datetime.fromtimestamp(open_ms / 1000, tz=tz).strftime("%Y-%m-%d %H:%M")
+
+
+def build_message(k: dict, chg: float) -> str:
+    direction = "上涨 📈" if chg > 0 else "下跌 📉"
+    sign = "+" if chg > 0 else ""
+    return (
+        f"【BTC/USDT 5分钟异动 · {direction}】\n"
+        f"K线时间：{fmt_kline_time(k['open_ms'])} (UTC+{config.TZ_OFFSET_HOURS})\n"
+        f"开盘价：{k['open']:.2f} USDT\n"
+        f"收盘价：{k['close']:.2f} USDT\n"
+        f"涨跌幅：{sign}{chg:.3f}%（阈值 ±{config.THRESHOLD_PCT}%）\n"
+        f"计算方式：收盘价相对开盘价，非振幅\n"
+        f"数据源：{config.EXCHANGE.upper()} 公开 5m K线\n"
+        f"—— 本信号仅为行情预警，不构成投资建议 ——"
+    )
+
+
+def run_once() -> dict:
+    result = {"fetched": 0, "new": 0, "triggered": 0, "failed": 0, "last_open_ms": 0}
+    try:
+        klines = fetcher.fetch_klines()
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"取数失败，程序不崩溃，等待下次重试：{exc}")
+        return result
+
+    result["fetched"] = len(klines)
+    last_open = state.load()
+    new_klines = [k for k in klines if k["open_ms"] > last_open]
+    result["new"] = len(new_klines)
+    if not new_klines:
+        log.info(f"无新收盘 K 线（已处理到 {fmt_kline_time(last_open) if last_open else '无'}），本轮跳过")
+        return result
+
+    for k in new_klines:
+        chg = fetcher.change_pct(k)
+        # 加 1e-9 容差，避免浮点误差把「恰好等于阈值」误判为触发
+        hit = abs(chg) > config.THRESHOLD_PCT + 1e-9
+        log.info(
+            f"{fmt_kline_time(k['open_ms'])} 开={k['open']:.2f} 收={k['close']:.2f} "
+            f"涨跌={chg:+.3f}% -> {'触发' if hit else '未触发'}"
+        )
+        if hit:
+            msg = build_message(k, chg)
+            try:
+                notifier.send_notification(msg)
+                result["triggered"] += 1
+                log.info(f"已推送：{fmt_kline_time(k['open_ms'])} {chg:+.3f}%")
+                state.history_append(
+                    {
+                        "time": fmt_kline_time(k["open_ms"]),
+                        "open": k["open"],
+                        "close": k["close"],
+                        "change_pct": round(chg, 4),
+                    }
+                )
+            except Exception as exc:  # noqa: BLE001
+                result["failed"] += 1
+                log.error(f"推送失败，本根 K 线不推进去重点，下次重试：{exc}")
+                break  # 失败即停，保留去重点让下次重试，避免漏报
+
+        # 成功处理（含未触发）后推进去重点
+        if k["open_ms"] > last_open:
+            last_open = k["open_ms"]
+            state.save(last_open)
+
+    result["last_open_ms"] = last_open
+    log.info(
+        f"本轮完成：拉取 {result['fetched']} 根，新 {result['new']} 根，"
+        f"触发 {result['triggered']} 次，失败 {result['failed']} 次，去重点 {fmt_kline_time(last_open) if last_open else '无'}"
+    )
+    return result
+
+
+def run_loop() -> None:
+    log.info(f"常驻模式启动：交易所={config.EXCHANGE} 阈值=±{config.THRESHOLD_PCT}% 渠道={config.NOTIFY_CHANNEL}")
+    while True:
+        now = datetime.now(timezone(timedelta(hours=config.TZ_OFFSET_HOURS)))
+        # 对齐到每 5 分钟整点后 5 秒，确保 K 线已收盘
+        run_once()
+        seconds_to_next = 300 - (now.minute % 5) * 60 - now.second
+        if seconds_to_next <= 10:
+            seconds_to_next = 300
+        log.info(f"下次检查约 {seconds_to_next}s 后")
+        time.sleep(seconds_to_next)
+
+
+def selftest() -> None:
+    """自检：纯计算，不联网、不推送。"""
+    samples = [
+        ({"open": 100.0, "close": 100.3}, 0.3),
+        ({"open": 100.0, "close": 99.7}, -0.3),
+        ({"open": 67000.0, "close": 67134.0}, 0.2),
+    ]
+    ok = True
+    for k, expected in samples:
+        got = fetcher.change_pct(k)
+        passed = abs(got - expected) < 1e-6
+        ok = ok and passed
+        log.info(f"涨跌幅自检：开={k['open']} 收={k['close']} -> {got:+.4f}% (期望 {expected:+.4f}%) {'OK' if passed else 'FAIL'}")
+    # 边界：正好等于阈值不触发（严格大于，带浮点容差）
+    k = {"open": 100.0, "close": 100.2}
+    edge = abs(fetcher.change_pct(k)) > config.THRESHOLD_PCT + 1e-9
+    edge_ok = not edge
+    ok = ok and edge_ok
+    log.info(f"边界自检 abs(0.2%) > 阈值0.2% = {edge}（应为 False） {'OK' if edge_ok else 'FAIL'}")
+    log.info("自检完成：" + ("全部通过" if ok else "存在失败"))
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "once"
+    if cmd == "loop":
+        run_loop()
+    elif cmd == "selftest":
+        selftest()
+    elif cmd == "once":
+        run_once()
+    else:
+        log.error(f"未知命令: {cmd}")
+        sys.exit(2)
