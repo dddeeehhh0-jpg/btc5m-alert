@@ -29,7 +29,7 @@ INTERVAL = os.environ.get("INTERVAL") or "5m"
 # ---------- 策略 ----------
 # 涨跌幅 = (收盘价 - 开盘价) / 开盘价 * 100，取绝对值与阈值比较。
 # 注意：这里用的是收盘相对开盘，不是最高价最低价之差（振幅）。
-THRESHOLD_PCT = _float("THRESHOLD_PCT", 0.10)
+THRESHOLD_PCT = _float("THRESHOLD_PCT", 0.18)
 
 # 冷却期：10 分钟内最多推送一次（用 K 线时间判断，单位秒）
 COOLDOWN_SEC = _int("COOLDOWN_SEC", 600)
