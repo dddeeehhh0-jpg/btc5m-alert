@@ -50,7 +50,7 @@ def build_message(k: dict, chg: float) -> str:
         f"收盘价：{k['close']:.2f} USDT\n"
         f"涨跌幅：{sign}{chg:.3f}%（阈值 ±{config.THRESHOLD_PCT}%）\n"
         f"计算方式：收盘价相对开盘价，非振幅\n"
-        f"数据源：{config.EXCHANGE.upper()} 公开 5m K线\n"
+        f"数据源：{getattr(fetcher, 'LAST_SOURCE', 'okx').upper()} 公开 5m K线\n"
         f"—— 本信号仅为行情预警，不构成投资建议 ——"
     )
 

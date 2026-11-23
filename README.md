@@ -39,6 +39,7 @@ GitHub Actions 每 5 分钟触发
 | --- | --- | --- |
 | `THRESHOLD_PCT` | `0.2` | 涨跌幅阈值（%），如 `0.3` |
 | `NOTIFY_CHANNEL` | `feishu` | 渠道：`feishu` / `telegram` / `dingtalk` |
+| `EXCHANGE` | `auto` | 数据源：`auto` / `okx` / `coinbase` / `kraken` / `binance` |
 
 > 不配置就用代码默认值，无需改任何代码。
 
@@ -80,7 +81,10 @@ Windows 下临时设环境变量用 `set`，PowerShell 用 `$env:THRESHOLD_PCT="
 - **Telegram**：`NOTIFY_CHANNEL=telegram`，另加 Secrets `TELEGRAM_TOKEN`、`TELEGRAM_CHAT_ID`。
 - **钉钉**：`NOTIFY_CHANNEL=dingtalk`，另加 Secrets `DINGTALK_WEBHOOK`、`DINGTALK_SECRET`（可选）。
 
-换交易所：`EXCHANGE=okx` + `OKX_INST_ID=BTC-USDT`（默认 binance，无需密钥）。
+换交易所：`EXCHANGE` 可选 `auto`（默认，OKX→Coinbase→Kraken→Binance 自动降级）/ `okx` / `coinbase` / `kraken` / `binance`，均无需密钥。
+
+> 为什么默认 auto 而不是 Binance：GitHub Actions 的美国服务器访问 Binance 会被 HTTP 451 地域屏蔽，
+> 而 OKX / Coinbase / Kraken 在云端可正常访问。auto 模式会逐个尝试、自动降级，任何单一接口故障都不会漏报。
 
 ## 五、文件说明
 

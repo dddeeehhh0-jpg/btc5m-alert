@@ -88,16 +88,101 @@ def _fetch_okx() -> list[dict]:
     return out
 
 
+def _fetch_coinbase() -> list[dict]:
+    # Coinbase 返回 [[time_iso, low, high, open, close, volume], ...]
+    url = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=300"
+    raw = _http_get_json(url, config.HTTP_TIMEOUT, config.RETRIES)
+    if not isinstance(raw, list):
+        raise FetchError(f"Coinbase 返回格式异常: {str(raw)[:200]}")
+    span = _interval_ms(config.INTERVAL)
+    out = []
+    for k in raw:
+        from datetime import datetime, timezone
+
+        dt = datetime.fromisoformat(str(k[0]).replace("Z", "+00:00"))
+        open_ms = int(dt.timestamp() * 1000)
+        out.append(
+            {
+                "open_ms": open_ms,
+                "open": float(k[3]),
+                "high": float(k[2]),
+                "low": float(k[1]),
+                "close": float(k[4]),
+                "close_ms": open_ms + span - 1,
+            }
+        )
+    return out
+
+
+def _fetch_kraken() -> list[dict]:
+    # Kraken 返回 {"result": {"XXBTZUSD": [[time, o, h, l, c, v, count], ...]}}
+    url = "https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=5"
+    raw = _http_get_json(url, config.HTTP_TIMEOUT, config.RETRIES)
+    try:
+        series = next(v for k, v in raw["result"].items() if isinstance(v, list))
+    except (KeyError, StopIteration, TypeError):
+        raise FetchError(f"Kraken 返回格式异常: {str(raw)[:200]}")
+    span = _interval_ms(config.INTERVAL)
+    out = []
+    for k in series:
+        open_ms = int(float(k[0]) * 1000)
+        out.append(
+            {
+                "open_ms": open_ms,
+                "open": float(k[1]),
+                "high": float(k[2]),
+                "low": float(k[3]),
+                "close": float(k[4]),
+                "close_ms": open_ms + span - 1,
+            }
+        )
+    return out
+
+
+# 取数源优先级：OKX -> Coinbase -> Kraken -> Binance
+# （GitHub Actions 美国服务器访问 Binance 会被 451 屏蔽，故排在最后）
+SOURCE_ORDER = ["okx", "coinbase", "kraken", "binance"]
+_FETCHERS = {
+    "okx": _fetch_okx,
+    "coinbase": _fetch_coinbase,
+    "kraken": _fetch_kraken,
+    "binance": _fetch_binance,
+}
+
+
 def fetch_klines() -> list[dict]:
-    """拉取并只保留已收盘 K 线，按开盘时间升序返回。"""
-    if config.EXCHANGE == "okx":
-        raw = _fetch_okx()
-    else:
-        raw = _fetch_binance()
+    """拉取并只保留已收盘 K 线，按开盘时间升序返回。
+
+    按 SOURCE_ORDER 逐个尝试，某个源失败自动切下一个，避免单点故障漏报。
+    若 config.EXCHANGE 不是 auto，则只用指定的单一源。
+    """
     now_ms = int(time.time() * 1000)
-    closed = [k for k in raw if k["close_ms"] <= now_ms]
-    closed.sort(key=lambda x: x["open_ms"])
-    return closed
+    order = SOURCE_ORDER if config.EXCHANGE == "auto" else [config.EXCHANGE]
+    last_err = None
+    for name in order:
+        try:
+            raw = _FETCHERS[name]()
+            closed = [k for k in raw if k["close_ms"] <= now_ms]
+            closed.sort(key=lambda x: x["open_ms"])
+            if not closed:
+                raise FetchError(f"{name} 未返回已收盘 K 线")
+            config.LAST_SOURCE = name
+            return closed
+        except Exception as exc:  # noqa: BLE001 - 逐个源降级
+            last_err = exc
+            logging_msg = f"数据源 {name} 失败：{exc}"
+            try:
+                import logging
+
+                logging.getLogger("btc5m").warning(logging_msg)
+            except Exception:
+                pass
+            continue
+    raise FetchError(f"所有数据源均失败，最后错误：{last_err}")
+
+
+# 默认数据源标记（供通知文案显示）
+LAST_SOURCE = "okx"
 
 
 def change_pct(k: dict) -> float:

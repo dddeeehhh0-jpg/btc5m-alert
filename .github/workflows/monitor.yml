@@ -31,6 +31,7 @@ jobs:
         env:
           THRESHOLD_PCT: ${{ vars.THRESHOLD_PCT }}
           NOTIFY_CHANNEL: ${{ vars.NOTIFY_CHANNEL }}
+          EXCHANGE: ${{ vars.EXCHANGE }}
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
           FEISHU_SECRET: ${{ secrets.FEISHU_SECRET }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
