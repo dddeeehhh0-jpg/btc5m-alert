@@ -1,6 +1,6 @@
 {
-  "last_open_ms": 1795446900000,
-  "last_notify_ms": 1795446899999,
+  "last_open_ms": 1795447200000,
+  "last_notify_ms": 1795447499999,
   "history": [
     {
       "time": "2026-11-23 19:25",
@@ -105,6 +105,13 @@
       "open": 62951.4,
       "close": 63070.1,
       "change_pct": 0.1886,
+      "notified": true
+    },
+    {
+      "time": "2026-11-23 23:20",
+      "open": 63170.6,
+      "close": 63512.6,
+      "change_pct": 0.5414,
       "notified": true
     }
   ]
