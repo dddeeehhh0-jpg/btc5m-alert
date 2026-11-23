@@ -48,9 +48,10 @@ GitHub Actions 每 5 分钟触发
 
 代码推送后，/workflows 会自动按 `*/5 * * * *` 每 5 分钟运行。
 
-- 手动验证：Actions 页面 → 「BTC 5m 涨跌监控」→ Run workflow。
-- 想临时放宽阈值端到端测试：把 Variable `THRESHOLD_PCT` 改成 `0.02`，手动触发一次，手机收到后改回 `0.18`。
-  （也可加一个 `FEISHU_WEBHOOK_TEST` Secret 指向测试群，手动触发时自动改用它，避免打扰正式群。）
+- **验证推送链路（推荐）**：Actions 页面 → 「BTC 5m 涨跌监控」→ Run workflow → 勾选 **test_notify** → 运行。
+  手机会收到一条「云端链路测试」消息，确认配置无误。此模式只发测试消息，不影响去重状态。
+- **验证真实触发**：把 Variable `THRESHOLD_PCT` 临时改成 `0.02`，手动触发一次（不勾 test_notify），
+  手机收到真实 K 线告警后改回 `0.18`。注意 10 分钟冷却期内只会推一次。
 
 ### 4. 关掉电脑也运行
 
