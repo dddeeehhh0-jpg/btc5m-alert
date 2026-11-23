@@ -3,7 +3,7 @@ name: BTC 5m 涨跌监控
 # 每 5 分钟跑一次；也支持在 Actions 页面手动触发（用于端到端验证）。
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '* * * * *'
   workflow_dispatch:
     inputs:
       test_notify:
