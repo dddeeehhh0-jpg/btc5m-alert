@@ -15,9 +15,10 @@ import urllib.request
 
 
 def sign(secret: str, ts: int) -> str:
+    # 飞书官方：以 "timestamp\nsecret" 为 key，对空字符串做 HMAC-SHA256
     s = f"{ts}\n{secret}"
     return base64.b64encode(
-        hmac.new(secret.encode("utf-8"), s.encode("utf-8"), digestmod=hashlib.sha256).digest()
+        hmac.new(s.encode("utf-8"), digestmod=hashlib.sha256).digest()
     ).decode("utf-8")
 
 

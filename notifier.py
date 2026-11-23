@@ -28,8 +28,10 @@ def _post_json(url: str, payload: dict, timeout: float) -> str:
 
 
 def _feishu_sign(secret: str, timestamp: int) -> str:
+    # 飞书官方算法：把 "timestamp\nsecret" 作为 HMAC 的 key，对【空字符串】做 HMAC-SHA256，再 Base64。
+    # 注意 key 和 message 不要写反：官方示例 hmac.new(string_to_sign.encode(), digestmod=sha256).digest()
     string_to_sign = f"{timestamp}\n{secret}"
-    hmac_code = hmac.new(secret.encode("utf-8"), string_to_sign.encode("utf-8"), digestmod=hashlib.sha256)
+    hmac_code = hmac.new(string_to_sign.encode("utf-8"), digestmod=hashlib.sha256)
     return base64.b64encode(hmac_code.digest()).decode("utf-8")
 
 
