@@ -1,6 +1,6 @@
 {
-  "last_open_ms": 1795437000000,
-  "last_notify_ms": 1795436099999,
+  "last_open_ms": 1795439100000,
+  "last_notify_ms": 1795439399999,
   "history": [
     {
       "time": "2026-11-23 19:25",
@@ -21,6 +21,27 @@
       "open": 61435.6,
       "close": 61342.9,
       "change_pct": -0.1509,
+      "notified": true
+    },
+    {
+      "time": "2026-11-23 20:45",
+      "open": 61244.9,
+      "close": 61161.6,
+      "change_pct": -0.136,
+      "notified": true
+    },
+    {
+      "time": "2026-11-23 20:55",
+      "open": 61264.4,
+      "close": 61326.0,
+      "change_pct": 0.1005,
+      "notified": true
+    },
+    {
+      "time": "2026-11-23 21:05",
+      "open": 61306.2,
+      "close": 61233.9,
+      "change_pct": -0.1179,
       "notified": true
     }
   ]
