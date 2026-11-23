@@ -22,7 +22,9 @@ GitHub 自带的定时（schedule）在这个账号上不触发，改用 cron-jo
 
 ## 第二步：注册 cron-job.org 并建任务
 
-1. 打开 <https://cron-job.org/en/signup/> 注册（邮箱验证，免费）
+1. 打开 <https://console.cron-job.org/signup> 注册（邮箱验证，免费）
+   > 注意：注册/登录已搬到 `console.cron-job.org` 子域名，旧的 `cron-job.org/en/signup/` 会 404。
+   > 已有账号走 <https://console.cron-job.org/login>
 2. 登录后点 **Create cronjob**
 
 按下面填：
