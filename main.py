@@ -9,6 +9,7 @@
     python main.py selftest    # 自检（不联网、不推送）
 """
 import logging
+import os
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -17,6 +18,11 @@ import config
 import fetcher
 import notifier
 import state
+
+# 日志目录可能不在版本库里（空目录不会被 git 追踪），运行前先建好
+_log_dir = os.path.dirname(config.LOG_FILE)
+if _log_dir:
+    os.makedirs(_log_dir, exist_ok=True)
 
 logging.basicConfig(
     level=logging.INFO,
