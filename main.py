@@ -56,6 +56,44 @@ def build_message(k: dict, chg: float) -> str:
     )
 
 
+def streak_signal(k: dict, klines: list[dict]) -> tuple[bool, str, float, list[dict]]:
+    """判断截至 k（含）的最近 STREAK_N 根是否每根同向（全收阳 / 全收阴）。
+
+    返回 (是否命中, 方向文案, 区间累计涨跌幅%, 窗口K线)。窗口不足时返回未命中。
+    """
+    n = config.STREAK_N
+    if n < 2:
+        return False, "", 0.0, []
+    window = [x for x in klines if x["open_ms"] <= k["open_ms"]][-n:]
+    if len(window) < n:
+        return False, "", 0.0, []
+    eps = 1e-9
+    ups = all(x["close"] - x["open"] > eps for x in window)
+    downs = all(x["open"] - x["close"] > eps for x in window)
+    if not (ups or downs):
+        return False, "", 0.0, []
+    direction = "连续阳线 📈" if ups else "连续阴线 📉"
+    first_open = window[0]["open"]
+    last_close = window[-1]["close"]
+    cum = (last_close - first_open) / first_open * 100.0
+    return True, direction, cum, window
+
+
+def build_streak_message(direction: str, cum: float, window: list[dict]) -> str:
+    n = len(window)
+    sign = "+" if cum > 0 else ""
+    word = "收阳" if "阳" in direction else "收阴"
+    return (
+        f"【BTC/USDT {n} 连{word} · {direction}】\n"
+        f"连续根数：{n} 根 5分钟 K 线每根{word}\n"
+        f"区间：{fmt_kline_time(window[0]['open_ms'])} ~ {fmt_kline_time(window[-1]['open_ms'])} (UTC+{config.TZ_OFFSET_HOURS})\n"
+        f"起价：{window[0]['open']:.2f} → 终价：{window[-1]['close']:.2f} USDT\n"
+        f"区间累计：{sign}{cum:.3f}%\n"
+        f"数据源：{getattr(fetcher, 'LAST_SOURCE', 'okx').upper()} 公开 5m K线\n"
+        f"—— 本信号仅为行情预警，不构成投资建议 ——"
+    )
+
+
 def run_once() -> dict:
     result = {"fetched": 0, "new": 0, "triggered": 0, "failed": 0, "last_open_ms": 0}
     try:
@@ -75,25 +113,41 @@ def run_once() -> dict:
 
     for k in new_klines:
         chg = fetcher.change_pct(k)
-        # 加 1e-9 容差，避免浮点误差把「恰好等于阈值」误判为触发
-        hit = abs(chg) > config.THRESHOLD_PCT + 1e-9
+        # 规则一：单根涨跌幅超阈值（加 1e-9 容差避免浮点误判）
+        single_hit = abs(chg) > config.THRESHOLD_PCT + 1e-9
+        # 规则二：最近 N 根每根同向（与规则一并存）
+        streak_hit, streak_dir, streak_cum, streak_win = (
+            streak_signal(k, klines) if config.STREAK_ENABLED else (False, "", 0.0, [])
+        )
+        hit = single_hit or streak_hit
+        reasons = []
+        if single_hit:
+            reasons.append(f"单根{chg:+.3f}%")
+        if streak_hit:
+            reasons.append(f"{len(streak_win)}连{'阳' if '阳' in streak_dir else '阴'}({streak_cum:+.3f}%)")
         log.info(
             f"{fmt_kline_time(k['open_ms'])} 开={k['open']:.2f} 收={k['close']:.2f} "
-            f"涨跌={chg:+.3f}% -> {'触发' if hit else '未触发'}"
+            f"涨跌={chg:+.3f}% -> {'触发[' + ','.join(reasons) + ']' if hit else '未触发'}"
         )
         if hit:
             # 冷却期：距上次推送不足 COOLDOWN_SEC 则抑制，避免轰炸（10 分钟内最多一次）
             gap_sec = (k["close_ms"] - last_notify) / 1000 if last_notify else float("inf")
             if gap_sec < config.COOLDOWN_SEC:
                 log.info(
-                    f"冷却中：距上次推送 {gap_sec:.0f}s < {config.COOLDOWN_SEC}s，抑制本次（{chg:+.3f}%）"
+                    f"冷却中：距上次推送 {gap_sec:.0f}s < {config.COOLDOWN_SEC}s，抑制本次（{'/'.join(reasons)}）"
                 )
             else:
-                msg = build_message(k, chg)
+                # 单根与连续同时命中时合并文案，否则各用各的
+                if single_hit and streak_hit:
+                    msg = build_message(k, chg) + f"\n另：{streak_dir} {streak_cum:+.3f}%（{len(streak_win)} 连续）"
+                elif streak_hit:
+                    msg = build_streak_message(streak_dir, streak_cum, streak_win)
+                else:
+                    msg = build_message(k, chg)
                 try:
                     notifier.send_notification(msg)
                     result["triggered"] += 1
-                    log.info(f"已推送：{fmt_kline_time(k['open_ms'])} {chg:+.3f}%")
+                    log.info(f"已推送：{fmt_kline_time(k['open_ms'])} {'/'.join(reasons)}")
                     last_notify = k["close_ms"]
                     state.save_last_notify(last_notify)
                     state.history_append(
@@ -102,6 +156,7 @@ def run_once() -> dict:
                             "open": k["open"],
                             "close": k["close"],
                             "change_pct": round(chg, 4),
+                            "signal": "+".join(reasons),
                             "notified": True,
                         }
                     )

@@ -31,6 +31,8 @@ jobs:
         env:
           THRESHOLD_PCT: ${{ vars.THRESHOLD_PCT || '0.40' }}
           COOLDOWN_SEC: ${{ vars.COOLDOWN_SEC || '600' }}
+          STREAK_ENABLED: ${{ vars.STREAK_ENABLED || '1' }}
+          STREAK_N: ${{ vars.STREAK_N || '3' }}
           NOTIFY_CHANNEL: ${{ vars.NOTIFY_CHANNEL || 'feishu' }}
           EXCHANGE: ${{ vars.EXCHANGE || 'auto' }}
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}

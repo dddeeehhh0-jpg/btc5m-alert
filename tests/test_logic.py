@@ -71,7 +71,44 @@ def main() -> None:
     check("文案标注非振幅", "非振幅" in up)
     check("文案含风险提示", "不构成投资建议" in up)
 
-    print("== 5. DRY_RUN 不实际推送 ==")
+    print("== 5. 连续 N 根同向（与单根并存）==")
+    import main
+    n = config.STREAK_N
+
+    def streak_ks(closes: list[float]) -> list[dict]:
+        # 每根 open=100，close 给定；open_ms 递增
+        return [
+            {"open": 100.0, "close": c, "open_ms": i * 300000, "close_ms": i * 300000 + 1}
+            for i, c in enumerate(closes)
+        ]
+
+    all_up = streak_ks([100.1, 100.2, 100.3, 100.4][:n])
+    hit_up, dir_up, cum_up, win_up = main.streak_signal(all_up[-1], all_up)
+    check(f"{n} 连阳 命中且方向为阳", hit_up and "阳" in dir_up)
+    check(f"{n} 连阳 累计幅度为正", cum_up > 0)
+    check(f"{n} 连阳 窗口根数={n}", len(win_up) == n)
+
+    all_down = streak_ks([99.9, 99.8, 99.7, 99.6][:n])
+    hit_dn, dir_dn, cum_dn, _ = main.streak_signal(all_down[-1], all_down)
+    check(f"{n} 连阴 命中且方向为阴", hit_dn and "阴" in dir_dn)
+    check(f"{n} 连阴 累计幅度为负", cum_dn < 0)
+
+    mixed = streak_ks([100.1, 99.8, 100.3, 99.6][:n])
+    hit_mix, *_ = main.streak_signal(mixed[-1], mixed)
+    check("阴阳交替 不触发", not hit_mix)
+
+    too_few = streak_ks([100.1, 100.2])[: max(2, n - 1)]
+    hit_few, *_ = main.streak_signal(too_few[-1], too_few)
+    check(f"窗口不足 {n} 根 不触发", not hit_few)
+
+    flat = streak_ks([100.0, 100.0, 100.0][:n])
+    hit_flat, *_ = main.streak_signal(flat[-1], flat)
+    check("平盘(开=收) 不算阳/阴 不触发", not hit_flat)
+
+    streak_msg = main.build_streak_message(dir_up, cum_up, win_up)
+    check("连续文案含连阳与风险提示", "连" in streak_msg and "不构成投资建议" in streak_msg)
+
+    print("== 6. DRY_RUN 不实际推送 ==")
     config.DRY_RUN = True
     check("DRY_RUN 发送返回成功且不抛错", notifier.send_notification("test") is True)
 

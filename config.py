@@ -34,6 +34,11 @@ THRESHOLD_PCT = _float("THRESHOLD_PCT", 0.40)
 # 冷却期：10 分钟内最多推送一次（用 K 线时间判断，单位秒）
 COOLDOWN_SEC = _int("COOLDOWN_SEC", 600)
 
+# 连续同向 K 线（与单根阈值并存，任一命中即推送）
+# 判据：最近 STREAK_N 根每根都收阳（close>open）或都收阴（close<open）
+STREAK_ENABLED = os.environ.get("STREAK_ENABLED", "1") == "1"
+STREAK_N = _int("STREAK_N", 3)
+
 # ---------- 取数 ----------
 LOOKBACK = _int("LOOKBACK", 12)          # 每次拉取 K 线根数（12 根 = 1 小时，用于补漏）
 HTTP_TIMEOUT = _float("HTTP_TIMEOUT", 10)
