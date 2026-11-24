@@ -7,7 +7,7 @@
 3. **成交量突刺**：单根成交量 **> 150 BTC** 就**直接通知**，不看涨跌幅，也不受量门禁和冷却期限制（极端量能不漏报）。
 
 **成交量门禁**：规则 1/2 都必须满足当前根成交量 ≥ `MIN_VOLUME_BTC`（默认 80 枚 BTC）才推送，过滤冷清行情；规则 3 独立直达。
-⚠️ 实测 OKX 的 BTC-USDT 5m 成交量通常在 6～58 枚（均值约 23），80 枚门槛意味着只有明显放量时才会提醒，日常可能长时间无推送——需要放宽把 Variable 调小即可（如 `20`）。
+⚠️ 成交量口径按**币安** BTCUSDT 现货：实测 5m 量常在 80～250 枚（同一根 K 线 OKX 只有 7～55 枚，差约 10 倍）。80 门禁 / 150 突刺线都是币安口径，别拿 OKX 的柱子对照。
 
 > 计算口径：`涨跌幅 = (收盘价 - 开盘价) / 开盘价 × 100%`。
 > 用的是**收盘对开盘**，不是最高价最低价之差（振幅）。同一根 K 线用时间戳去重，只通知一次。
@@ -98,17 +98,19 @@ Windows 下临时设环境变量用 `set`，PowerShell 用 `$env:THRESHOLD_PCT="
 - **Telegram**：`NOTIFY_CHANNEL=telegram`，另加 Secrets `TELEGRAM_TOKEN`、`TELEGRAM_CHAT_ID`。
 - **钉钉**：`NOTIFY_CHANNEL=dingtalk`，另加 Secrets `DINGTALK_WEBHOOK`、`DINGTALK_SECRET`（可选）。
 
-换交易所：`EXCHANGE` 可选 `auto`（默认，OKX→Coinbase→Kraken→Binance 自动降级）/ `okx` / `coinbase` / `kraken` / `binance`，均无需密钥。
+换交易所：`EXCHANGE` 可选 `auto`（默认，币安镜像→OKX→Coinbase→Kraken 自动降级）/ `binance` / `okx` / `coinbase` / `kraken`，均无需密钥。
 
-> 为什么默认 auto 而不是 Binance：GitHub Actions 的美国服务器访问 Binance 会被 HTTP 451 地域屏蔽，
-> 而 OKX / Coinbase / Kraken 在云端可正常访问。auto 模式会逐个尝试、自动降级，任何单一接口故障都不会漏报。
+> 数据源说明：auto 优先走币安公开镜像 `data-api.binance.vision`（与你币安 App 看盘的量一致）；
+> `api.binance.com` 主站在 GitHub Actions 美国 IP 会被 HTTP 451 屏蔽，镜像实测可绕过。
+> 镜像若也不可用则自动降级 OKX → Coinbase → Kraken，任何单一接口故障都不会漏报。
+> ⚠️ 同一根 K 线各交易所成交量差异极大（币安 236 BTC / OKX 23 BTC），阈值必须按币安口径设定。
 
 ## 五、文件说明
 
 | 文件 | 作用 |
 | --- | --- |
 | `config.py` | 所有可配置项，环境变量覆盖 |
-| `fetcher.py` | K 线取数（Binance/OKX）、已收盘过滤、涨跌幅计算 |
+| `fetcher.py` | K 线取数（币安镜像 / OKX / Coinbase / Kraken 自动降级）、已收盘过滤、涨跌幅计算 |
 | `notifier.py` | 飞书/Telegram/钉钉推送封装 |
 | `state.py` | 去重状态读写 |
 | `main.py` | 主入口：once / loop / selftest |

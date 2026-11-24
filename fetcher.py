@@ -38,12 +38,28 @@ def _interval_ms(interval: str) -> int:
     return num * {"s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}[unit]
 
 
+# 币安公开行情镜像：美国机房访问 api.binance.com 会 451，
+# data-api.binance.vision 是币安官方公开数据域名，实测可绕过；主站留作兜底。
+BINANCE_KLINE_URLS = (
+    "https://data-api.binance.vision/api/v3/klines",
+    "https://api.binance.com/api/v3/klines",
+)
+
+
 def _fetch_binance() -> list[dict]:
     params = urllib.parse.urlencode(
         {"symbol": config.SYMBOL, "interval": config.INTERVAL, "limit": config.LOOKBACK}
     )
-    url = f"https://api.binance.com/api/v3/klines?{params}"
-    raw = _http_get_json(url, config.HTTP_TIMEOUT, config.RETRIES)
+    raw = None
+    last_err = None
+    for base_url in BINANCE_KLINE_URLS:
+        try:
+            raw = _http_get_json(f"{base_url}?{params}", config.HTTP_TIMEOUT, config.RETRIES)
+            break
+        except Exception as exc:  # noqa: BLE001 - 镜像失败换主站
+            last_err = exc
+    if raw is None:
+        raise FetchError(f"Binance 所有端点均失败: {last_err}")
     if not isinstance(raw, list):
         raise FetchError(f"Binance 返回格式异常: {str(raw)[:200]}")
     out = []
@@ -143,9 +159,9 @@ def _fetch_kraken() -> list[dict]:
     return out
 
 
-# 取数源优先级：OKX -> Coinbase -> Kraken -> Binance
-# （GitHub Actions 美国服务器访问 Binance 会被 451 屏蔽，故排在最后）
-SOURCE_ORDER = ["okx", "coinbase", "kraken", "binance"]
+# 取数源优先级：Binance(镜像) -> OKX -> Coinbase -> Kraken
+# 用户看盘以币安为准，成交量口径必须一致；镜像失败再逐级降级，避免单点故障漏报。
+SOURCE_ORDER = ["binance", "okx", "coinbase", "kraken"]
 _FETCHERS = {
     "okx": _fetch_okx,
     "coinbase": _fetch_coinbase,
@@ -186,7 +202,7 @@ def fetch_klines() -> list[dict]:
 
 
 # 默认数据源标记（供通知文案显示）
-LAST_SOURCE = "okx"
+LAST_SOURCE = "binance"
 
 
 def change_pct(k: dict) -> float:

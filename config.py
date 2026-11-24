@@ -21,7 +21,7 @@ def _int(name: str, default: int) -> int:
 
 
 # ---------- 交易所 / 标的 ----------
-EXCHANGE = (os.environ.get("EXCHANGE") or "auto").lower()   # auto | okx | coinbase | kraken | binance
+EXCHANGE = (os.environ.get("EXCHANGE") or "auto").lower()   # auto(币安镜像优先) | binance | okx | coinbase | kraken
 SYMBOL = os.environ.get("SYMBOL") or "BTCUSDT"                 # Binance 写法
 OKX_INST_ID = os.environ.get("OKX_INST_ID") or "BTC-USDT"      # OKX 写法
 INTERVAL = os.environ.get("INTERVAL") or "5m"
