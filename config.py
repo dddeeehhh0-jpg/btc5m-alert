@@ -35,6 +35,10 @@ THRESHOLD_PCT = _float("THRESHOLD_PCT", 0.20)
 # 低于此量的 K 线即使涨跌超阈值 / 连续同向，也不推送（过滤冷清行情）
 MIN_VOLUME_BTC = _float("MIN_VOLUME_BTC", 80.0)
 
+# 成交量突刺：单根成交量 > 该值即直接推送，独立于涨跌幅 / 连续同向规则。
+# 突刺本身已是强信号，不受 MIN_VOLUME_BTC 门禁与冷却期限制（避免被上一条提醒压掉）。
+VOLUME_SPIKE_BTC = _float("VOLUME_SPIKE_BTC", 150.0)
+
 # 冷却期：10 分钟内最多推送一次（用 K 线时间判断，单位秒）
 COOLDOWN_SEC = _int("COOLDOWN_SEC", 600)
 

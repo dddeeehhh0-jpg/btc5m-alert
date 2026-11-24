@@ -122,6 +122,37 @@ def main() -> None:
     config.DRY_RUN = True
     check("DRY_RUN 发送返回成功且不抛错", notifier.send_notification("test") is True)
 
+    print("== 8. 成交量突刺（>150 BTC 直接通知）==")
+    vs = config.VOLUME_SPIKE_BTC
+    check(f"量 {vs+1} 命中突刺", main.volume_spike_hit({"volume": vs + 1}))
+    check(f"量恰好 {vs} 不命中（严格大于）", not main.volume_spike_hit({"volume": vs}))
+    check("量字段缺失 不命中", not main.volume_spike_hit({"open": 100, "close": 101}))
+    vk = {"open": 67000.0, "close": 67010.0, "open_ms": 0, "volume": vs + 10}
+    vmsg = main.build_volume_message(vk, 0.015)
+    check("突刺文案含成交量与突刺线", f"{vs+10:.2f} BTC" in vmsg and "突刺" in vmsg)
+    check("突刺文案含风险提示", "不构成投资建议" in vmsg)
+
+    print("== 9. 突刺端到端（冷却期内仍直达）==")
+    with tempfile.TemporaryDirectory() as d:
+        old_state = config.STATE_FILE
+        config.STATE_FILE = os.path.join(d, "state.json")
+        state.save(0)
+        state.save_last_notify(60000)  # 距本根 close 仅 5 分钟：常规规则应被 10 分钟冷却压掉
+        kline = {
+            "open": 67000.0, "close": 67010.0, "high": 67020.0, "low": 66990.0,
+            "volume": vs + 10,
+            "open_ms": 60000 + 300000, "close_ms": 60000 + 300000 + 1,
+        }
+        orig_fetch = fetcher.fetch_klines
+        fetcher.fetch_klines = lambda: [kline]
+        try:
+            r = main.run_once()
+            check("冷却期内突刺仍触发推送", r["triggered"] == 1)
+            check("突刺处理后推进去重点", state.load() == kline["open_ms"])
+        finally:
+            fetcher.fetch_klines = orig_fetch
+            config.STATE_FILE = old_state
+
     print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
     sys.exit(1 if FAIL else 0)
 
