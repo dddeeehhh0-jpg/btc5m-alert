@@ -29,7 +29,11 @@ INTERVAL = os.environ.get("INTERVAL") or "5m"
 # ---------- 策略 ----------
 # 涨跌幅 = (收盘价 - 开盘价) / 开盘价 * 100，取绝对值与阈值比较。
 # 注意：这里用的是收盘相对开盘，不是最高价最低价之差（振幅）。
-THRESHOLD_PCT = _float("THRESHOLD_PCT", 0.25)
+THRESHOLD_PCT = _float("THRESHOLD_PCT", 0.20)
+
+# 成交量门槛：K 线成交量（base BTC 枚数）需 >= 该值才允许触发提醒
+# 低于此量的 K 线即使涨跌超阈值 / 连续同向，也不推送（过滤冷清行情）
+MIN_VOLUME_BTC = _float("MIN_VOLUME_BTC", 100.0)
 
 # 冷却期：10 分钟内最多推送一次（用 K 线时间判断，单位秒）
 COOLDOWN_SEC = _int("COOLDOWN_SEC", 600)

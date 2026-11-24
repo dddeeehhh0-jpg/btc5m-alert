@@ -57,6 +57,7 @@ def _fetch_binance() -> list[dict]:
                 "low": float(k[3]),
                 "close": float(k[4]),
                 "close_ms": int(k[6]),
+                "volume": float(k[5]),  # base 币种单位（BTC）
             }
         )
     return out
@@ -83,6 +84,7 @@ def _fetch_okx() -> list[dict]:
                 "low": float(k[3]),
                 "close": float(k[4]),
                 "close_ms": open_ms + span - 1,
+                "volume": float(k[5]),  # OKX vol = base 币种单位（BTC）
             }
         )
     return out
@@ -109,6 +111,7 @@ def _fetch_coinbase() -> list[dict]:
                 "low": float(k[1]),
                 "close": float(k[4]),
                 "close_ms": open_ms + span - 1,
+                "volume": float(k[5]),  # Coinbase volume = base 币种单位（BTC）
             }
         )
     return out
@@ -134,6 +137,7 @@ def _fetch_kraken() -> list[dict]:
                 "low": float(k[3]),
                 "close": float(k[4]),
                 "close_ms": open_ms + span - 1,
+                "volume": float(k[5]),  # Kraken v = base 币种单位（BTC）
             }
         )
     return out

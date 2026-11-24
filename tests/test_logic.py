@@ -63,12 +63,13 @@ def main() -> None:
 
     print("== 4. 通知文案（涨跌方向 + 正负号 + 关键字段）==")
     import main
-    up = main.build_message({"open": 67000.0, "close": 67200.0, "open_ms": 0}, 0.3)
-    down = main.build_message({"open": 67000.0, "close": 66800.0, "open_ms": 0}, -0.3)
+    up = main.build_message({"open": 67000.0, "close": 67200.0, "open_ms": 0, "volume": 150.0}, 0.3)
+    down = main.build_message({"open": 67000.0, "close": 66800.0, "open_ms": 0, "volume": 150.0}, -0.3)
     check("上涨文案含方向与正号", "上涨" in up and "+0.300%" in up)
     check("下跌文案含方向与负号", "下跌" in down and "-0.300%" in down)
     check("文案含开收盘价", "67000.00" in up and "67200.00" in up)
     check("文案标注非振幅", "非振幅" in up)
+    check("文案含成交量与门槛", "150.00 BTC" in up and "门槛" in up)
     check("文案含风险提示", "不构成投资建议" in up)
 
     print("== 5. 连续 N 根同向（与单根并存）==")
@@ -108,7 +109,16 @@ def main() -> None:
     streak_msg = main.build_streak_message(dir_up, cum_up, win_up)
     check("连续文案含连阳与风险提示", "连" in streak_msg and "不构成投资建议" in streak_msg)
 
-    print("== 6. DRY_RUN 不实际推送 ==")
+    print("== 6. 成交量门禁（BTC 枚数 >= 门槛才触发）==")
+    import main
+    vmin = config.MIN_VOLUME_BTC
+    check(f"量达标({vmin+1}) 通过", main.volume_ok({"volume": vmin + 1}))
+    check(f"量恰好等于门槛({vmin}) 通过", main.volume_ok({"volume": vmin}))
+    check(f"量不足({vmin-1}) 拦截", not main.volume_ok({"volume": vmin - 1}))
+    check("量字段缺失 拦截（不绕过门槛）", not main.volume_ok({"open": 100, "close": 101}))
+    check(f"阈值已降到 {config.THRESHOLD_PCT}%", abs(config.THRESHOLD_PCT - 0.20) < 1e-9)
+
+    print("== 7. DRY_RUN 不实际推送 ==")
     config.DRY_RUN = True
     check("DRY_RUN 发送返回成功且不抛错", notifier.send_notification("test") is True)
 

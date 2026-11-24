@@ -50,10 +50,20 @@ def build_message(k: dict, chg: float) -> str:
         f"开盘价：{k['open']:.2f} USDT\n"
         f"收盘价：{k['close']:.2f} USDT\n"
         f"涨跌幅：{sign}{chg:.3f}%（阈值 ±{config.THRESHOLD_PCT}%）\n"
+        f"成交量：{k.get('volume', 0):.2f} BTC（门槛 ≥{config.MIN_VOLUME_BTC}）\n"
         f"计算方式：收盘价相对开盘价，非振幅\n"
         f"数据源：{getattr(fetcher, 'LAST_SOURCE', 'okx').upper()} 公开 5m K线\n"
         f"—— 本信号仅为行情预警，不构成投资建议 ——"
     )
+
+
+def volume_ok(k: dict) -> bool:
+    """成交量门禁：当前根成交量（BTC 枚数）需 >= MIN_VOLUME_BTC。
+    字段缺失视为不达标，避免门槛被悄悄绕过。"""
+    vol = k.get("volume")
+    if vol is None:
+        return False
+    return float(vol) >= config.MIN_VOLUME_BTC
 
 
 def streak_signal(k: dict, klines: list[dict]) -> tuple[bool, str, float, list[dict]]:
@@ -89,6 +99,7 @@ def build_streak_message(direction: str, cum: float, window: list[dict]) -> str:
         f"区间：{fmt_kline_time(window[0]['open_ms'])} ~ {fmt_kline_time(window[-1]['open_ms'])} (UTC+{config.TZ_OFFSET_HOURS})\n"
         f"起价：{window[0]['open']:.2f} → 终价：{window[-1]['close']:.2f} USDT\n"
         f"区间累计：{sign}{cum:.3f}%\n"
+        f"末根成交量：{window[-1].get('volume', 0):.2f} BTC（门槛 ≥{config.MIN_VOLUME_BTC}）\n"
         f"数据源：{getattr(fetcher, 'LAST_SOURCE', 'okx').upper()} 公开 5m K线\n"
         f"—— 本信号仅为行情预警，不构成投资建议 ——"
     )
@@ -113,11 +124,14 @@ def run_once() -> dict:
 
     for k in new_klines:
         chg = fetcher.change_pct(k)
+        vol = k.get("volume", 0)
+        vol_pass = volume_ok(k)
+        # 成交量是前置门禁：不达标则两种规则都不触发（过滤冷清行情）
         # 规则一：单根涨跌幅超阈值（加 1e-9 容差避免浮点误判）
-        single_hit = abs(chg) > config.THRESHOLD_PCT + 1e-9
+        single_hit = vol_pass and abs(chg) > config.THRESHOLD_PCT + 1e-9
         # 规则二：最近 N 根每根同向（与规则一并存）
         streak_hit, streak_dir, streak_cum, streak_win = (
-            streak_signal(k, klines) if config.STREAK_ENABLED else (False, "", 0.0, [])
+            streak_signal(k, klines) if (config.STREAK_ENABLED and vol_pass) else (False, "", 0.0, [])
         )
         hit = single_hit or streak_hit
         reasons = []
@@ -125,9 +139,10 @@ def run_once() -> dict:
             reasons.append(f"单根{chg:+.3f}%")
         if streak_hit:
             reasons.append(f"{len(streak_win)}连{'阳' if '阳' in streak_dir else '阴'}({streak_cum:+.3f}%)")
+        status = "触发[" + ",".join(reasons) + "]" if hit else (f"量不足({vol:.1f}<{config.MIN_VOLUME_BTC})" if not vol_pass else "未触发")
         log.info(
             f"{fmt_kline_time(k['open_ms'])} 开={k['open']:.2f} 收={k['close']:.2f} "
-            f"涨跌={chg:+.3f}% -> {'触发[' + ','.join(reasons) + ']' if hit else '未触发'}"
+            f"涨跌={chg:+.3f}% 量={vol:.1f} BTC -> {status}"
         )
         if hit:
             # 冷却期：距上次推送不足 COOLDOWN_SEC 则抑制，避免轰炸（10 分钟内最多一次）
@@ -156,6 +171,7 @@ def run_once() -> dict:
                             "open": k["open"],
                             "close": k["close"],
                             "change_pct": round(chg, 4),
+                            "volume_btc": round(vol, 2),
                             "signal": "+".join(reasons),
                             "notified": True,
                         }
