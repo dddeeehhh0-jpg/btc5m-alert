@@ -1,6 +1,6 @@
 {
-  "last_open_ms": 1795593300000,
-  "last_notify_ms": 1795593599999,
+  "last_open_ms": 1795593600000,
+  "last_notify_ms": 1795593899999,
   "history": [
     {
       "time": "2026-11-24 17:00",
@@ -315,6 +315,15 @@
       "change_pct": 0.068,
       "volume_btc": 365.78,
       "signal": "量突刺365.8>150.0",
+      "notified": true
+    },
+    {
+      "time": "2026-11-25 16:00",
+      "open": 58738.33,
+      "close": 58850.0,
+      "change_pct": 0.1901,
+      "volume_btc": 467.15,
+      "signal": "量突刺467.2>150.0",
       "notified": true
     }
   ]
