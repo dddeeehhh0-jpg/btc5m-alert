@@ -39,6 +39,10 @@ MIN_VOLUME_BTC = _float("MIN_VOLUME_BTC", 80.0)
 # 突刺本身已是强信号，不受 MIN_VOLUME_BTC 门禁与冷却期限制（避免被上一条提醒压掉）。
 VOLUME_SPIKE_BTC = _float("VOLUME_SPIKE_BTC", 150.0)
 
+# 大波动直达：单根涨跌幅绝对值 > 该值即直接推送，免 MIN_VOLUME_BTC 门禁。
+# 与量突刺同级强信号，同样不受冷却期限制（用户要求"直接推送"）。
+BIG_MOVE_PCT = _float("BIG_MOVE_PCT", 0.30)
+
 # 冷却期：10 分钟内最多推送一次（用 K 线时间判断，单位秒）
 COOLDOWN_SEC = _int("COOLDOWN_SEC", 600)
 

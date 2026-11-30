@@ -75,6 +75,12 @@ def volume_spike_hit(k: dict) -> bool:
     return float(vol) > config.VOLUME_SPIKE_BTC + 1e-9
 
 
+def big_move_hit(chg: float) -> bool:
+    """大波动直达：单根涨跌幅绝对值 > BIG_MOVE_PCT（严格大于，带浮点容差）。
+    独立于成交量门禁，abs 涨跌达标即推送。"""
+    return abs(chg) > config.BIG_MOVE_PCT + 1e-9
+
+
 def build_volume_message(k: dict, chg: float) -> str:
     vol = k.get("volume", 0)
     sign = "+" if chg > 0 else ""
@@ -83,6 +89,23 @@ def build_volume_message(k: dict, chg: float) -> str:
         f"K线时间：{fmt_kline_time(k['open_ms'])} (UTC+{config.TZ_OFFSET_HOURS})\n"
         f"成交量：{vol:.2f} BTC（突刺线 >{config.VOLUME_SPIKE_BTC}）\n"
         f"开收盘：{k['open']:.2f} → {k['close']:.2f} USDT（{sign}{chg:.3f}%）\n"
+        f"数据源：{getattr(fetcher, 'LAST_SOURCE', 'okx').upper()} 公开 5m K线\n"
+        f"—— 本信号仅为行情预警，不构成投资建议 ——"
+    )
+
+
+def build_big_move_message(k: dict, chg: float) -> str:
+    vol = k.get("volume", 0)
+    direction = "上涨 📈" if chg > 0 else "下跌 📉"
+    sign = "+" if chg > 0 else ""
+    return (
+        f"【BTC/USDT 5分钟大波动直达 · {direction}】\n"
+        f"K线时间：{fmt_kline_time(k['open_ms'])} (UTC+{config.TZ_OFFSET_HOURS})\n"
+        f"开盘价：{k['open']:.2f} USDT\n"
+        f"收盘价：{k['close']:.2f} USDT\n"
+        f"涨跌幅：{sign}{chg:.3f}%（大波动线 >{config.BIG_MOVE_PCT}%，免成交量门槛直达）\n"
+        f"成交量：{vol:.2f} BTC（常规门槛 ≥{config.MIN_VOLUME_BTC}，本条不受限）\n"
+        f"计算方式：收盘价相对开盘价，非振幅\n"
         f"数据源：{getattr(fetcher, 'LAST_SOURCE', 'okx').upper()} 公开 5m K线\n"
         f"—— 本信号仅为行情预警，不构成投资建议 ——"
     )
@@ -150,6 +173,8 @@ def run_once() -> dict:
         vol_pass = volume_ok(k)
         # 规则三：成交量突刺（独立于量门禁，>VOLUME_SPIKE_BTC 即直达）
         spike_hit = volume_spike_hit(k)
+        # 规则四：大波动直达（独立于量门禁，abs 涨跌 >BIG_MOVE_PCT 即直达）
+        big_hit = big_move_hit(chg)
         # 成交量是前置门禁：不达标则规则一/二不触发（过滤冷清行情）
         # 规则一：单根涨跌幅超阈值（加 1e-9 容差避免浮点误判）
         single_hit = vol_pass and abs(chg) > config.THRESHOLD_PCT + 1e-9
@@ -157,12 +182,14 @@ def run_once() -> dict:
         streak_hit, streak_dir, streak_cum, streak_win = (
             streak_signal(k, klines) if (config.STREAK_ENABLED and vol_pass) else (False, "", 0.0, [])
         )
-        hit = single_hit or streak_hit or spike_hit
+        hit = single_hit or streak_hit or spike_hit or big_hit
         reasons = []
         if single_hit:
             reasons.append(f"单根{chg:+.3f}%")
         if streak_hit:
             reasons.append(f"{len(streak_win)}连{'阳' if '阳' in streak_dir else '阴'}({streak_cum:+.3f}%)")
+        if big_hit:
+            reasons.append(f"大波动{chg:+.3f}%")
         if spike_hit:
             reasons.append(f"量突刺{vol:.1f}>{config.VOLUME_SPIKE_BTC}")
         status = "触发[" + ",".join(reasons) + "]" if hit else (f"量不足({vol:.1f}<{config.MIN_VOLUME_BTC})" if not vol_pass else "未触发")
@@ -172,27 +199,34 @@ def run_once() -> dict:
         )
         if hit:
             # 冷却期：距上次推送不足 COOLDOWN_SEC 则抑制，避免轰炸（10 分钟内最多一次）
-            # 例外：成交量突刺要求"直接通知"，不受冷却压制
+            # 例外：成交量突刺 / 大波动要求"直接通知"，不受冷却压制
+            direct = spike_hit or big_hit
             gap_sec = (k["close_ms"] - last_notify) / 1000 if last_notify else float("inf")
             in_cooldown = gap_sec < config.COOLDOWN_SEC
-            if in_cooldown and not spike_hit:
+            if in_cooldown and not direct:
                 log.info(
                     f"冷却中：距上次推送 {gap_sec:.0f}s < {config.COOLDOWN_SEC}s，抑制本次（{'/'.join(reasons)}）"
                 )
             else:
-                if in_cooldown and spike_hit:
-                    log.info(f"突刺直达：忽略冷却（距上次推送 {gap_sec:.0f}s）")
-                # 单根与连续同时命中时合并文案；突刺单独命中用专属文案，叠加时追加一行
-                if single_hit and streak_hit:
+                if in_cooldown:
+                    log.info(f"直达信号忽略冷却（距上次推送 {gap_sec:.0f}s；{'/'.join(reasons)}）")
+                # 文案优先级：大波动 > 量突刺 > 单根/连续；叠加信号追加一行
+                if big_hit:
+                    msg = build_big_move_message(k, chg)
+                    if spike_hit:
+                        msg += f"\n另：成交量突刺 {vol:.2f} BTC（>{config.VOLUME_SPIKE_BTC}）"
+                    elif streak_hit:
+                        msg += f"\n另：{streak_dir} {streak_cum:+.3f}%（{len(streak_win)} 连续）"
+                elif spike_hit:
+                    msg = build_volume_message(k, chg)
+                    if single_hit or streak_hit:
+                        msg += f"\n另：{'/'.join(reasons)}"
+                elif single_hit and streak_hit:
                     msg = build_message(k, chg) + f"\n另：{streak_dir} {streak_cum:+.3f}%（{len(streak_win)} 连续）"
                 elif streak_hit:
                     msg = build_streak_message(streak_dir, streak_cum, streak_win)
-                elif single_hit:
-                    msg = build_message(k, chg)
                 else:
-                    msg = build_volume_message(k, chg)
-                if spike_hit and (single_hit or streak_hit):
-                    msg += f"\n另：成交量突刺 {vol:.2f} BTC（>{config.VOLUME_SPIKE_BTC}）"
+                    msg = build_message(k, chg)
                 try:
                     notifier.send_notification(msg)
                     result["triggered"] += 1
@@ -231,7 +265,8 @@ def run_once() -> dict:
 def run_loop() -> None:
     log.info(
         f"常驻模式启动：交易所={config.EXCHANGE} 阈值=±{config.THRESHOLD_PCT}% "
-        f"量门禁={config.MIN_VOLUME_BTC} 突刺线>{config.VOLUME_SPIKE_BTC} 渠道={config.NOTIFY_CHANNEL}"
+        f"量门禁={config.MIN_VOLUME_BTC} 突刺线>{config.VOLUME_SPIKE_BTC} "
+        f"大波动线>±{config.BIG_MOVE_PCT}%(免量门槛) 渠道={config.NOTIFY_CHANNEL}"
     )
     while True:
         now = datetime.now(timezone(timedelta(hours=config.TZ_OFFSET_HOURS)))
@@ -277,7 +312,8 @@ if __name__ == "__main__":
             notifier.send_notification(
                 "【云端链路测试】BTC 5m 监控 ✅\n"
                 f"阈值 ±{config.THRESHOLD_PCT}%，量门禁 ≥{config.MIN_VOLUME_BTC}，"
-                f"量突刺 >{config.VOLUME_SPIKE_BTC} BTC 直达；常规提醒 10 分钟内最多一次。\n"
+                f"量突刺 >{config.VOLUME_SPIKE_BTC} BTC 直达，"
+                f"大波动 ±{config.BIG_MOVE_PCT}% 免量门槛直达；常规提醒 10 分钟内最多一次。\n"
                 "—— 本信号仅为行情预警，不构成投资建议 ——"
             )
             log.info("测试通知已发送")

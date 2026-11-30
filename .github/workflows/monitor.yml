@@ -32,6 +32,7 @@ jobs:
           THRESHOLD_PCT: ${{ vars.THRESHOLD_PCT || '0.20' }}
           MIN_VOLUME_BTC: ${{ vars.MIN_VOLUME_BTC || '80' }}
           VOLUME_SPIKE_BTC: ${{ vars.VOLUME_SPIKE_BTC || '150' }}
+          BIG_MOVE_PCT: ${{ vars.BIG_MOVE_PCT || '0.30' }}
           COOLDOWN_SEC: ${{ vars.COOLDOWN_SEC || '600' }}
           STREAK_ENABLED: ${{ vars.STREAK_ENABLED || '1' }}
           STREAK_N: ${{ vars.STREAK_N || '3' }}

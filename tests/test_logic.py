@@ -153,6 +153,38 @@ def main() -> None:
             fetcher.fetch_klines = orig_fetch
             config.STATE_FILE = old_state
 
+    print("== 10. 大波动直达（>0.30% 免成交量门槛）==")
+    bm = config.BIG_MOVE_PCT
+    check(f"涨跌 +{bm+0.01}% 命中大波动", main.big_move_hit(bm + 0.01))
+    check(f"涨跌 -{bm+0.01}% 命中大波动", main.big_move_hit(-(bm + 0.01)))
+    check(f"涨跌恰好 {bm}% 不命中（严格大于）", not main.big_move_hit(bm))
+    check(f"涨跌 0.25% 不命中大波动", not main.big_move_hit(0.25))
+    bm_k = {"open": 67000.0, "close": 67250.0, "open_ms": 0, "volume": 5.0}
+    bm_msg = main.build_big_move_message(bm_k, 0.37)
+    check("大波动文案含涨跌与免门槛说明", "+0.370%" in bm_msg and "免成交量门槛" in bm_msg)
+    check("大波动文案含成交量与风险提示", "5.00 BTC" in bm_msg and "不构成投资建议" in bm_msg)
+
+    print("== 11. 大波动端到端（低量 + 冷却期内仍直达）==")
+    with tempfile.TemporaryDirectory() as d:
+        old_state = config.STATE_FILE
+        config.STATE_FILE = os.path.join(d, "state.json")
+        state.save(0)
+        state.save_last_notify(60000)  # 距本根 close 仅 5 分钟：常规规则应被冷却压掉
+        kline = {
+            "open": 67000.0, "close": 67250.0, "high": 67260.0, "low": 66990.0,
+            "volume": 5.0,  # 远低于 80 门槛：常规规则应被量门禁压掉
+            "open_ms": 60000 + 300000, "close_ms": 60000 + 300000 + 1,
+        }
+        orig_fetch = fetcher.fetch_klines
+        fetcher.fetch_klines = lambda: [kline]
+        try:
+            r = main.run_once()
+            check("量 5<80 且冷却中，大波动 +0.373% 仍触发推送", r["triggered"] == 1)
+            check("大波动处理后推进去重点", state.load() == kline["open_ms"])
+        finally:
+            fetcher.fetch_klines = orig_fetch
+            config.STATE_FILE = old_state
+
     print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
     sys.exit(1 if FAIL else 0)
 
