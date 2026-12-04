@@ -1,16 +1,7 @@
 {
-  "last_open_ms": 1796423400000,
-  "last_notify_ms": 1796423699999,
+  "last_open_ms": 1796423700000,
+  "last_notify_ms": 1796423999999,
   "history": [
-    {
-      "time": "2026-12-04 12:55",
-      "open": 51746.64,
-      "close": 51668.59,
-      "change_pct": -0.1508,
-      "volume_btc": 200.73,
-      "signal": "3连阴(-0.415%)+量突刺200.7>150.0",
-      "notified": true
-    },
     {
       "time": "2026-12-04 13:00",
       "open": 51668.6,
@@ -1800,6 +1791,15 @@
       "change_pct": 0.1562,
       "volume_btc": 200.11,
       "signal": "量突刺200.1>150.0",
+      "notified": true
+    },
+    {
+      "time": "2026-12-05 06:35",
+      "open": 48227.83,
+      "close": 47760.54,
+      "change_pct": -0.9689,
+      "volume_btc": 519.08,
+      "signal": "单根-0.969%+大波动-0.969%+量突刺519.1>150.0",
       "notified": true
     }
   ]
